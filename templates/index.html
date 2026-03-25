@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Генератор SQL</title>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "dark",
+      securityLevel: "loose",
+      er: { useMaxWidth: true },
+    });
+    window.__mermaid = mermaid;
+  </script>
+  <link href="https://cdn.jsdelivr.net/npm/prismjs@1/themes/prism-okaidia.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/prismjs@1/prism.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs@1/components/prism-sql.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4d;
+      --text: #e7eef8;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 1.25rem; }
+    label { display: block; font-size: 0.875rem; color: var(--muted); margin-bottom: 0.35rem; }
+    textarea, select, input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 0.75rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1rem;
+    }
+    textarea { min-height: 120px; resize: vertical; font-family: inherit; }
+    .row { display: grid; gap: 1rem; margin-bottom: 1rem; }
+    @media (min-width: 640px) {
+      .row.two { grid-template-columns: 1fr 1fr; }
+    }
+    .temp-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    input[type="range"] { flex: 1; min-width: 140px; accent-color: var(--accent); }
+    .temp-value { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.5rem; }
+    button {
+      padding: 0.65rem 1.25rem;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .results { margin-top: 2rem; display: none; gap: 1.5rem; flex-direction: column; }
+    .results.visible { display: flex; }
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.15rem;
+    }
+    section.card h2 {
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0 0 0.75rem;
+    }
+    .mermaid-wrap {
+      overflow-x: auto;
+      background: #fff;
+      border-radius: 8px;
+      padding: 1rem;
+      min-height: 220px;
+    }
+    .mermaid-wrap .mermaid { display: flex; justify-content: center; }
+    pre.sql {
+      margin: 0;
+      padding: 1rem;
+      background: #0c1220;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .explanation { margin: 0; white-space: pre-wrap; }
+    .error {
+      margin-top: 1rem;
+      padding: 0.9rem 1rem;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      display: none;
+    }
+    .error.visible { display: block; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 1rem; }
+
+    /* Layout / sidebar */
+    .layout {
+      display: flex;
+      min-height: 100vh;
+    }
+    .sidebar {
+      width: 300px;
+      max-width: 36vw;
+      border-right: 1px solid var(--border);
+      padding: 1.25rem 1rem;
+      background: rgba(26, 35, 50, 0.65);
+      position: sticky;
+      top: 0;
+      align-self: flex-start;
+      height: 100vh;
+      overflow: auto;
+    }
+    .sidebar-title {
+      font-weight: 700;
+      margin-bottom: 0.75rem;
+      color: var(--text);
+    }
+    .history-list { display: flex; flex-direction: column; gap: 0.5rem; }
+    .history-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .history-item:hover { border-color: rgba(59, 130, 246, 0.8); }
+    .history-item .meta { font-size: 0.75rem; color: var(--muted); margin-top: 0.35rem; }
+
+    .main { flex: 1; }
+    .wrap.main { max-width: 980px; }
+
+    /* Buttons / cards */
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 0.15rem;
+    }
+    .card-header h2 { margin: 0; }
+    .card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .btn-small {
+      padding: 0.45rem 0.7rem;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    .btn-small:hover { border-color: rgba(59, 130, 246, 0.85); }
+    .btn-small:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .results-actions {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      margin-top: 0.75rem;
+    }
+
+    /* Spinner */
+    .spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-left: 0.6rem;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Code blocks / audit */
+    .code-pre {
+      margin: 0;
+      background: #0c1220;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      padding: 1rem;
+    }
+    .explain-pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+    .audit-pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding: 0.85rem 0.9rem;
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+      min-height: 70px;
+    }
+    textarea.mermaid-editor {
+      min-height: 220px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 0.9rem;
+    }
+    .mermaid-wrap.zoom {
+      user-select: none;
+      cursor: grab;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-title">Контекст проекта / История</div>
+      <div id="history" class="history-list"></div>
+    </aside>
+    <div class="wrap main">
+    <h1>Генератор SQL (OpenAI)</h1>
+
+    <form id="form" class="row">
+      <div>
+        <label for="access_code">Код доступа (required)</label>
+        <input
+          id="access_code"
+          name="access_code"
+          type="password"
+          placeholder="Введите код доступа"
+          autocomplete="off"
+        />
+      </div>
+
+      <div>
+        <label for="user_prompt">Опишите задачу или данные для запроса</label>
+        <textarea id="user_prompt" name="user_prompt" placeholder="Например: выбрать все заказы за последний месяц с именами клиентов…"></textarea>
+      </div>
+
+      <div class="row two">
+        <div>
+          <label for="model">Модель</label>
+          <select id="model" name="model">
+            {% for m in config.models %}
+            <option value="{{ m.id }}" {% if m.id == config.default_model %}selected{% endif %}>{{ m.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="temperature">Температура: <span class="temp-value" id="temp_display"></span></label>
+          <div class="temp-row">
+            <input type="range" id="temperature"
+              min="{{ config.temperature_min }}"
+              max="{{ config.temperature_max }}"
+              step="{{ config.temperature_step }}"
+              value="{{ config.temperature_default }}" />
+          </div>
+        </div>
+      </div>
+
+      <div style="margin: 0 0 1rem;">
+        <label for="dialect">Диалект SQL</label>
+        <select id="dialect" name="dialect">
+          <option value="PostgreSQL" selected>PostgreSQL</option>
+          <option value="Oracle">Oracle</option>
+          <option value="MySQL">MySQL</option>
+          <option value="MS SQL">MS SQL</option>
+        </select>
+      </div>
+
+      <section class="card" style="margin-top: 0; margin-bottom: 0;">
+        <h2>Контекст проекта (опционально)</h2>
+        <label for="existing_schema">existing_schema (DDL или список таблиц/колонок)</label>
+        <textarea id="existing_schema" placeholder="Например: CREATE TABLE customers (...); CREATE TABLE orders (...);"></textarea>
+
+        <div style="height: 0.75rem;"></div>
+
+        <label for="business_rules">business_rules (бизнес-ограничения/особенности)</label>
+        <textarea id="business_rules" placeholder="Например: НДС 20%, диалект Oracle, соглашения по именам..."></textarea>
+      </section>
+
+      <button type="submit" id="submit">
+        <span class="btn-label">Сгенерировать</span>
+        <span id="submit_spinner" class="spinner" style="display:none;"></span>
+      </button>
+    </form>
+
+    <p class="hint">Укажите OPENAI_API_KEY в файле .env в корне проекта.</p>
+
+    <div id="error" class="error" role="alert"></div>
+
+    <div id="results" class="results">
+      <section class="card">
+        <div class="card-header">
+          <h2>ER-диаграмма (Mermaid)</h2>
+          <div class="card-actions">
+            <button type="button" id="copy_mermaid" class="btn-small">Копировать</button>
+          </div>
+        </div>
+        <div id="diagram_host" class="mermaid-wrap zoom"></div>
+
+        <div class="results-actions">
+          <button type="button" id="analyze_btn" class="btn-small" disabled>Анализ архитектуры</button>
+          <button type="button" id="mock_btn" class="btn-small" disabled>Генерировать тестовые данные</button>
+          <button type="button" id="export_btn" class="btn-small" disabled>Экспорт в Markdown</button>
+        </div>
+
+        <div style="margin-top: 0.85rem;">
+          <h2>Архитектурный аудит</h2>
+          <pre id="audit_out" class="audit-pre"></pre>
+        </div>
+
+        <div style="margin-top: 0.85rem;">
+          <label for="mermaid_editor">Mermaid (редактирование)</label>
+          <textarea id="mermaid_editor" class="mermaid-editor" placeholder="Вставьте/отредактируйте Mermaid ERD здесь..."></textarea>
+          <div class="hint">Диаграмма обновляется автоматически с задержкой 500ms.</div>
+        </div>
+
+        <!-- Окно превью удалено: оставляем одно основное окно диаграммы. -->
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>SQL</h2>
+          <div class="card-actions">
+            <button type="button" id="copy_sql" class="btn-small" disabled>Копировать</button>
+          </div>
+        </div>
+        <pre class="code-pre"><code id="sql_code" class="language-sql"></code></pre>
+      </section>
+      <section class="card">
+        <div class="card-header">
+          <h2>Логика запроса</h2>
+          <div class="card-actions">
+            <button type="button" id="copy_explanation" class="btn-small" disabled>Копировать</button>
+          </div>
+        </div>
+        <pre id="explain_out" class="explain-pre"></pre>
+      </section>
+
+      <section class="card" id="mockdata_card" style="display:none;">
+        <div class="card-header">
+          <h2>Тестовые данные (INSERT)</h2>
+        </div>
+        <pre class="code-pre"><code id="inserts_code" class="language-sql"></code></pre>
+      </section>
+    </div>
+  </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("form");
+    const temperatureEl = document.getElementById("temperature");
+    const tempDisplay = document.getElementById("temp_display");
+    const submitBtn = document.getElementById("submit");
+    const submitSpinner = document.getElementById("submit_spinner");
+    const errorEl = document.getElementById("error");
+    const resultsEl = document.getElementById("results");
+    const diagramHost = document.getElementById("diagram_host");
+    const accessCodeEl = document.getElementById("access_code");
+    const dialectEl = document.getElementById("dialect");
+    const modelEl = document.getElementById("model");
+    const userPromptEl = document.getElementById("user_prompt");
+    const existingSchemaEl = document.getElementById("existing_schema");
+    const businessRulesEl = document.getElementById("business_rules");
+
+    const mermaidEditor = document.getElementById("mermaid_editor");
+    const sqlCodeEl = document.getElementById("sql_code");
+    const explainOut = document.getElementById("explain_out");
+    const auditOutEl = document.getElementById("audit_out");
+    const mockCardEl = document.getElementById("mockdata_card");
+    const insertsCodeEl = document.getElementById("inserts_code");
+
+    const analyzeBtn = document.getElementById("analyze_btn");
+    const mockBtn = document.getElementById("mock_btn");
+    const exportBtn = document.getElementById("export_btn");
+
+    const copyMermaidBtn = document.getElementById("copy_mermaid");
+    const copySqlBtn = document.getElementById("copy_sql");
+    const copyExplanationBtn = document.getElementById("copy_explanation");
+    const historyEl = document.getElementById("history");
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.classList.add("visible");
+    }
+    function hideError() {
+      errorEl.classList.remove("visible");
+      errorEl.textContent = "";
+    }
+
+    function getAccessCode() {
+      try {
+        localStorage.setItem("sql_view_access_code_cache_v1", accessCodeEl.value || "");
+      } catch (e) {}
+      return (accessCodeEl.value || "").trim();
+    }
+
+    // Восстанавливаем введенный код (удобство пользователя).
+    try {
+      const cached = localStorage.getItem("sql_view_access_code_cache_v1");
+      if (cached && !accessCodeEl.value) accessCodeEl.value = cached;
+    } catch (e) {}
+
+    function syncTempLabel() {
+      tempDisplay.textContent = Number(temperatureEl.value).toFixed(1);
+    }
+    temperatureEl.addEventListener("input", syncTempLabel);
+    syncTempLabel();
+
+    async function renderMermaid(code) {
+      // Mermaid-код должен быть строкой. На случай, если пришел объект/массив — приводим к строке.
+      let rawValue = code;
+      if (rawValue == null) rawValue = "";
+      let raw;
+      if (typeof rawValue === "string") {
+        raw = rawValue;
+      } else if (Array.isArray(rawValue)) {
+        raw = rawValue.map((x) => String(x)).join("\n");
+      } else {
+        raw = JSON.stringify(rawValue, null, 2);
+      }
+      raw = (raw || "").trim();
+      // Убираем возможные markdown-обёртки и вырезаем начиная с первой 'erDiagram'
+      let clean = raw;
+      clean = clean.replace(/^\s*```(?:mermaid)?\s*/i, "");
+      clean = clean.replace(/\s*```\s*$/i, "");
+      const lower = clean.toLowerCase();
+      const idx = lower.indexOf("erdiagram");
+      if (idx !== -1) {
+        clean = clean.slice(idx);
+      }
+      clean = clean.trim();
+      diagramHost.innerHTML = "";
+      if (!clean) {
+        const msg = "<p style='color:#666;margin:0'>Диаграмма не сгенерирована.</p>";
+        diagramHost.innerHTML = msg;
+        return;
+      }
+      if (!/^erDiagram\b/i.test(clean)) {
+        // Если строка 'erDiagram' есть, но не в начале (или есть мусор), пробуем привести к виду.
+        // Mermaid чувствителен к ключевому слову.
+        clean = clean.replace(/^.*?erDiagram\b/i, "erDiagram");
+      }
+      const elMain = document.createElement("div");
+      elMain.className = "mermaid";
+      elMain.textContent = clean;
+      diagramHost.appendChild(elMain);
+      const mm = window.__mermaid;
+      if (!mm) {
+        const msg = "<p style='color:#c00'>Mermaid не загрузился.</p>";
+        diagramHost.innerHTML = msg;
+        return;
+      }
+      try {
+        await mm.run({ nodes: [elMain] });
+        enableZoomPan(diagramHost);
+      } catch (e) {
+        const pre = document.createElement("pre");
+        pre.className = "code-pre";
+        pre.textContent = "Ошибка отрисовки Mermaid: " + e + "\n\n" + clean;
+        diagramHost.innerHTML = "";
+        diagramHost.appendChild(pre);
+      }
+    }
+
+    function enableZoomPan(hostEl) {
+      const svg = hostEl?.querySelector?.("svg");
+      if (!svg) return;
+
+      let scale = 1;
+      let dx = 0;
+      let dy = 0;
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+      svg.style.transformOrigin = "0 0";
+      svg.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+      svg.style.cursor = "grab";
+
+      const apply = () => {
+        svg.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+      };
+
+      svg.addEventListener(
+        "wheel",
+        (ev) => {
+          ev.preventDefault();
+          const direction = ev.deltaY > 0 ? -1 : 1;
+          const factor = direction > 0 ? 1.08 : 0.92;
+          scale = clamp(scale * factor, 0.25, 4);
+          apply();
+        },
+        { passive: false },
+      );
+
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let startDx = 0;
+      let startDy = 0;
+
+      const onMove = (ev) => {
+        if (!dragging) return;
+        dx = startDx + (ev.clientX - startX);
+        dy = startDy + (ev.clientY - startY);
+        apply();
+      };
+
+      const onUp = () => {
+        dragging = false;
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        svg.style.cursor = "grab";
+      };
+
+      svg.addEventListener("mousedown", (ev) => {
+        dragging = true;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        startDx = dx;
+        startDy = dy;
+        svg.style.cursor = "grabbing";
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        ev.preventDefault();
+      });
+    }
+
+    function highlightSqlCode(codeEl) {
+      if (!codeEl) return;
+      codeEl.className = "language-sql";
+      if (!window.Prism || !window.Prism.highlightElement) return;
+      window.Prism.highlightElement(codeEl);
+    }
+
+    async function copyText(value) {
+      const text = (value ?? "").toString();
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (e) {
+        // Fallback для браузеров без Clipboard API
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+    }
+
+    const HISTORY_KEY = "sql_view_history_v1";
+    let currentHistoryId = null;
+    let suppressMermaidInput = false;
+    let mermaidDebounceTimer = null;
+
+    function loadHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveHistory(list) {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 5)));
+    }
+
+    function summarizePrompt(prompt) {
+      const p = (prompt || "").trim().split("\n")[0];
+      return p.length > 60 ? p.slice(0, 60) + "…" : p || "Без текста";
+    }
+
+    function renderHistory() {
+      const list = loadHistory();
+      historyEl.innerHTML = "";
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.style.color = "#8b9bb4";
+        empty.style.fontSize = "0.85rem";
+        empty.textContent = "История запросов пока пуста.";
+        historyEl.appendChild(empty);
+        return;
+      }
+
+      for (const item of list) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "history-item";
+
+        const top = document.createElement("div");
+        top.textContent = summarizePrompt(item?.input?.user_prompt);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = item?.ts ? new Date(item.ts).toLocaleString("ru-RU") : "";
+
+        btn.appendChild(top);
+        btn.appendChild(meta);
+        btn.addEventListener("click", () => loadFromHistory(item.id));
+        historyEl.appendChild(btn);
+      }
+    }
+
+    async function setMermaidFromModel(code) {
+      suppressMermaidInput = true;
+      clearTimeout(mermaidDebounceTimer);
+      mermaidEditor.value = code || "";
+      await renderMermaid(mermaidEditor.value);
+      suppressMermaidInput = false;
+    }
+
+    async function loadFromHistory(id) {
+      const list = loadHistory();
+      const item = list.find((x) => x.id === id);
+      if (!item) return;
+
+      currentHistoryId = id;
+
+      // Восстанавливаем инпуты
+      userPromptEl.value = item?.input?.user_prompt || "";
+      temperatureEl.value = item?.input?.temperature ?? temperatureEl.value;
+      syncTempLabel();
+      modelEl.value = item?.input?.model || modelEl.value;
+      dialectEl.value = item?.input?.dialect || dialectEl.value;
+      existingSchemaEl.value = item?.input?.existing_schema || "";
+      businessRulesEl.value = item?.input?.business_rules || "";
+
+      // Восстанавливаем outputs
+      const out = item?.output || {};
+      sqlCodeEl.textContent = out.sql || "";
+      highlightSqlCode(sqlCodeEl);
+      explainOut.textContent = out.explanation || "";
+
+      auditOutEl.textContent = item?.audit || "";
+      resultsEl.classList.add("visible");
+
+      analyzeBtn.disabled = false;
+      mockBtn.disabled = false;
+      exportBtn.disabled = false;
+      copyMermaidBtn.disabled = false;
+      copySqlBtn.disabled = false;
+      copyExplanationBtn.disabled = false;
+
+      await setMermaidFromModel(out.er_diagram || "");
+
+      if (out.inserts) {
+        mockCardEl.style.display = "block";
+        insertsCodeEl.textContent = out.inserts;
+        highlightSqlCode(insertsCodeEl);
+      } else {
+        mockCardEl.style.display = "none";
+      }
+    }
+
+    function upsertHistoryPatch(id, patch) {
+      if (!id) return;
+      const list = loadHistory();
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx === -1) return;
+      list[idx] = { ...list[idx], ...patch };
+      saveHistory(list);
+      renderHistory();
+    }
+
+    function setControlsEnabled(enabled) {
+      analyzeBtn.disabled = !enabled;
+      mockBtn.disabled = !enabled;
+      exportBtn.disabled = !enabled;
+      copyMermaidBtn.disabled = !enabled;
+      copySqlBtn.disabled = !enabled;
+      copyExplanationBtn.disabled = !enabled;
+    }
+
+    // Mermaid редактор с авто-обновлением (debounce 500ms)
+    mermaidEditor.addEventListener("input", () => {
+      if (suppressMermaidInput) return;
+      clearTimeout(mermaidDebounceTimer);
+      mermaidDebounceTimer = setTimeout(() => renderMermaid(mermaidEditor.value), 500);
+    });
+
+    // Copy-кнопки
+    copyMermaidBtn.addEventListener("click", () => copyText(mermaidEditor.value));
+    copySqlBtn.addEventListener("click", () => copyText(sqlCodeEl.textContent));
+    copyExplanationBtn.addEventListener("click", () => copyText(explainOut.textContent));
+
+    // Модули: анализ архитектуры
+    analyzeBtn.addEventListener("click", async () => {
+      try {
+        analyzeBtn.disabled = true;
+        const accessCode = getAccessCode();
+        if (!accessCode) {
+          showError("Введите код доступа.");
+          return;
+        }
+        const res = await fetch("/analyze_architecture", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Access-Code": accessCode },
+          body: JSON.stringify({
+            mermaid_er: mermaidEditor.value,
+            dialect: dialectEl.value,
+            sql: sqlCodeEl.textContent,
+            model: modelEl.value,
+            temperature: parseFloat(temperatureEl.value),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Ошибка сервера (${res.status})`);
+        auditOutEl.textContent = data.audit || "";
+        upsertHistoryPatch(currentHistoryId, { audit: auditOutEl.textContent });
+      } catch (e) {
+        showError("Ошибка анализа: " + e.message);
+      } finally {
+        setControlsEnabled(true);
+      }
+    });
+
+    // Модули: mock data
+    mockBtn.addEventListener("click", async () => {
+      try {
+        mockBtn.disabled = true;
+        const accessCode = getAccessCode();
+        if (!accessCode) {
+          showError("Введите код доступа.");
+          return;
+        }
+        const res = await fetch("/generate_mock_data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Access-Code": accessCode },
+          body: JSON.stringify({
+            mermaid_er: mermaidEditor.value,
+            dialect: dialectEl.value,
+            model: modelEl.value,
+            temperature: parseFloat(temperatureEl.value),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Ошибка сервера (${res.status})`);
+        const inserts = data.inserts || "";
+        insertsCodeEl.textContent = inserts;
+        highlightSqlCode(insertsCodeEl);
+        mockCardEl.style.display = "block";
+        upsertHistoryPatch(currentHistoryId, { output: { ...(loadHistory().find((x) => x.id === currentHistoryId)?.output || {}), inserts } });
+      } catch (e) {
+        showError("Ошибка генерации mock data: " + e.message);
+      } finally {
+        setControlsEnabled(true);
+      }
+    });
+
+    // Модули: экспорт
+    exportBtn.addEventListener("click", () => {
+      const mermaid = mermaidEditor.value || "";
+      const sql = sqlCodeEl.textContent || "";
+      const audit = auditOutEl.textContent || "";
+
+      const md =
+        `# SQL Generator Output\n\n` +
+        `## ER Diagram (Mermaid)\n` +
+        "```mermaid\n" +
+        `${mermaid}\n` +
+        "```\n\n" +
+        `## SQL\n` +
+        "```sql\n" +
+        `${sql}\n` +
+        "```\n\n" +
+    `## Архитектурный аудит\n\n` +
+        (audit ? audit : "_(аудит не выполнен)_") +
+        `\n`;
+
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sql-view-export-${new Date().toISOString().slice(0, 10)}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    // Первичная инициализация UI
+    mockCardEl.style.display = "none";
+    resultsEl.classList.remove("visible");
+    setControlsEnabled(false);
+    renderHistory();
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideError();
+      submitBtn.disabled = true;
+      if (submitSpinner) submitSpinner.style.display = "inline-block";
+      resultsEl.classList.remove("visible");
+      mockCardEl.style.display = "none";
+      auditOutEl.textContent = "";
+      insertsCodeEl.textContent = "";
+
+      const accessCode = getAccessCode();
+      if (!accessCode) {
+        showError("Введите код доступа.");
+        return;
+      }
+
+      const payload = {
+        user_prompt: userPromptEl.value,
+        temperature: parseFloat(temperatureEl.value),
+        model: modelEl.value,
+        dialect: dialectEl.value,
+        existing_schema: existingSchemaEl.value,
+        business_rules: businessRulesEl.value,
+        access_code: accessCode,
+      };
+
+      try {
+        const res = await fetch("/generate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Access-Code": accessCode,
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showError(data.error || "Ошибка сервера (" + res.status + ")");
+          return;
+        }
+        const er = (data.er_diagram || "").trim();
+        const sql = data.sql || "";
+        const explanation = data.explanation || "";
+
+        sqlCodeEl.textContent = sql;
+        highlightSqlCode(sqlCodeEl);
+        explainOut.textContent = explanation;
+
+        // Обновляем Mermaid редактор и диаграмму
+        await setMermaidFromModel(er);
+
+        resultsEl.classList.add("visible");
+
+        // Включаем модули и copy
+        setControlsEnabled(true);
+
+        // Обновляем историю
+        const entry = {
+          id: String(Date.now()),
+          ts: new Date().toISOString(),
+          input: {
+            user_prompt: userPromptEl.value,
+            temperature: parseFloat(temperatureEl.value),
+            model: modelEl.value,
+            dialect: dialectEl.value,
+            existing_schema: existingSchemaEl.value,
+            business_rules: businessRulesEl.value,
+          },
+          output: {
+            er_diagram: er,
+            sql: sql,
+            explanation: explanation,
+          },
+          audit: "",
+        };
+
+        const history = loadHistory();
+        history.unshift(entry);
+        saveHistory(history);
+        currentHistoryId = entry.id;
+        renderHistory();
+      } catch (err) {
+        showError("Сеть или браузер: " + err);
+      } finally {
+        submitBtn.disabled = false;
+        if (submitSpinner) submitSpinner.style.display = "none";
+      }
+    });
+  </script>
+</body>
+</html>
